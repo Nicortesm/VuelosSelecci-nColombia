@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ruta Mundialista 2026 - Colombia</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        slate: { 850: '#1e293b', 900: '#0f172a', 950: '#020617' },
+                        amber: { 400: '#fbbf24', 500: '#f59e0b' }
+                    },
+                    fontFamily: { sans: ['Inter', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson@3"></script>
+
+    <style>
+        body { background-color: #020617; color: white; overflow: hidden; }
+        
+        /* Paneles de cristal (Glassmorphism) */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* CONFIGURACIÓN DEL AVIÓN */
+        /* Contenedor wrapper para controlar la rotación global */
+        #plane-wrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 40px;
+            height: 40px;
+            transform: translate(-50%, -50%); /* Centrado perfecto */
+            z-index: 50;
+            pointer-events: none;
+            transition: transform 1s cubic-bezier(0.4, 0, 0.2, 1); /* Suavidad en el giro */
+        }
+
+        /* El ícono visual del avión */
+        #plane-icon {
+            font-size: 32px;
+            color: #fbbf24; /* Color Dorado/Amber */
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.8)); /* Sombra para que flote */
+            transform: rotate(-45deg); /* Corrección: FontAwesome apunta a 45 grados por defecto */
+        }
+
+        /* Estilos de la lista interactiva */
+        .match-card { transition: all 0.3s ease; }
+        .match-card.active { 
+            border-left: 4px solid #fbbf24; 
+            background: rgba(51, 65, 85, 0.5);
+        }
+        
+        /* Ocultar barra de scroll */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="flex flex-col h-screen md:flex-row">
+
+    <div class="order-2 md:order-1 w-full md:w-[400px] h-[45%] md:h-full flex flex-col bg-slate-900 border-t md:border-r border-slate-800 z-20 shadow-2xl">
+        <div class="p-6 pb-2">
+            <h1 class="text-2xl font-bold flex items-center gap-2">
+                <span class="text-amber-400"><i class="fas fa-trophy"></i></span> Ruta 2026
+            </h1>
+            <p class="text-xs text-slate-400 mt-1">Sigue a la Selección Colombia desde Bogotá</p>
+            
+            <div class="grid grid-cols-2 gap-4 mt-4">
+                <div class="glass-panel p-3 rounded-lg">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider"><i class="fas fa-plane-departure mr-1"></i> Tramo</div>
+                    <div class="text-xl font-mono font-bold text-white"><span id="tramo-km">0</span> <span class="text-xs text-slate-500">km</span></div>
+                </div>
+                <div class="glass-panel p-3 rounded-lg">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider"><i class="fas fa-globe-americas mr-1"></i> Total</div>
+                    <div class="text-xl font-mono font-bold text-amber-400"><span id="total-km">0</span> <span class="text-xs text-amber-600">km</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3" id="matches-list"></div>
+    </div>
+
+    <div class="order-1 md:order-2 flex-1 relative bg-slate-950 overflow-hidden h-[55%] md:h-full">
+        
+        <div id="map-container" class="w-full h-full cursor-move active:cursor-grabbing"></div>
+
+        <div id="plane-wrapper">
+            <i class="fas fa-plane" id="plane-icon"></i>
+        </div>
+
+        <div class="absolute bottom-6 right-6 glass-panel p-4 rounded-xl max-w-[200px] hidden md:block fade-in pointer-events-none">
+            <div class="flex justify-between items-center mb-2">
+                <span id="overlay-country" class="bg-amber-500 text-[10px] font-bold px-2 py-0.5 rounded text-black">COL</span>
+                <i class="fas fa-map-pin text-amber-400"></i>
+            </div>
+            <h3 id="overlay-city" class="text-lg font-bold leading-tight">Bogotá</h3>
+            <p id="overlay-stadium" class="text-xs text-slate-400 mt-1">Punto de Partida</p>
+        </div>
+    </div>
+
+    <script>
+        // --- DATOS DE LA RUTA ---
+        const locations = [
+            { id: 0, city: 'Bogotá', country: 'Colombia', lat: 4.7110, lng: -74.0721, date: 'Inicio', opponent: 'Punto de Partida', stadium: 'Aeropuerto El Dorado' },
+            { id: 1, city: 'Ciudad de México', country: 'México', lat: 19.4326, lng: -99.1332, date: 'Junio 14', opponent: 'Portugal', stadium: 'Estadio Azteca' },
+            { id: 2, city: 'Houston', country: 'USA', lat: 29.7604, lng: -95.3698, date: 'Junio 19', opponent: 'Uzbekistán', stadium: 'NRG Stadium' },
+            { id: 3, city: 'Kansas City', country: 'USA', lat: 39.0997, lng: -94.5786, date: 'Junio 24', opponent: 'Ganador Repechaje', stadium: 'Arrowhead Stadium' }
+        ];
+
+        let currentLocIndex = 0;
+        let width, height;
+
+        // --- INICIALIZACIÓN DE D3 ---
+        const svg = d3.select("#map-container").append("svg").attr("width", "100%").attr("height", "100%");
+        const g = svg.append("g");
+        
+        // Proyección Mercator
+        const projection = d3.geoMercator().scale(700).translate([0, 0]);
+        const path = d3.geoPath().projection(projection);
+
+        async function initMap() {
+            // Cargar datos geográficos del mundo
+            const worldData = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+            const countries = topojson.feature(worldData, worldData.objects.countries);
+
+            // Dibujar Países
+            g.selectAll("path")
+                .data(countries.features)
+                .enter().append("path")
+                .attr("d", path)
+                .attr("fill", "#1e293b")
+                .attr("stroke", "#334155")
+                .attr("stroke-width", 0.5);
+
+            // Dibujar Ruta (Línea)
+            const routeCoords = locations.map(d => [d.lng, d.lat]);
+            g.append("path")
+                .datum({type: "LineString", coordinates: routeCoords})
+                .attr("d", path)
+                .attr("fill", "none")
+                .attr("stroke", "#94a3b8")
+                .attr("stroke-width", 2)
+                .attr("stroke-dasharray", "6 6")
+                .attr("stroke-opacity", 0.4);
+
+            // Dibujar Puntos (Ciudades)
+            g.selectAll("circle")
+                .data(locations)
+                .enter().append("circle")
+                .attr("cx", d => projection([d.lng, d.lat])[0])
+                .attr("cy", d => projection([d.lng, d.lat])[1])
+                .attr("r", 6)
+                .attr("fill", (d, i) => i === 0 ? "#22c55e" : "#fbbf24")
+                .attr("stroke", "#0f172a")
+                .attr("stroke-width", 2);
+
+            resize();
+        }
+
+        // --- MOTOR DE ANIMACIÓN Y CÁMARA ---
+        function updateView(index, animate = true) {
+            const target = locations[index];
+            const prev = locations[currentLocIndex];
+            currentLocIndex = index;
+
+            // Calcular posición para centrar el mapa
+            const [x, y] = projection([target.lng, target.lat]);
+            const cx = width / 2;
+            const cy = height / 2;
+            
+            // Mover el mapa suavemente
+            g.transition()
+                .duration(animate ? 1500 : 0)
+                .ease(d3.easeCubicInOut)
+                .attr("transform", `translate(${cx - x}, ${cy - y})`);
+
+            // Rotar el Avión
+            if (index > 0 || index < locations.length) {
+                let p1 = prev; 
+                let p2 = target;
+                
+                if(p1 !== p2) {
+                    const dy = p2.lat - p1.lat;
+                    const dx = p2.lng - p1.lng;
+                    
+                    // Calcular ángulo
+                    let angle = Math.atan2(dy, dx) * (180 / Math.PI);
+                    
+                    // Invertir para la visualización web (-angle)
+                    const visualAngle = -angle; 
+
+                    document.getElementById('plane-wrapper').style.transform = `translate(-50%, -50%) rotate(${visualAngle}deg)`;
+                }
+            }
+
+            // Actualizar resto de la UI
+            updateStats(index);
+            updateListStyles(index);
+            updateOverlay(target);
+        }
+
+        // --- CÁLCULOS MATEMÁTICOS ---
+        function haversine(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Radio tierra km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return Math.round(R * c);
+        }
+
+        function updateStats(index) {
+            let tramo = 0, total = 0;
+            if (index > 0) {
+                tramo = haversine(locations[index-1].lat, locations[index-1].lng, locations[index].lat, locations[index].lng);
+            }
+            for(let i = 1; i <= index; i++) total += haversine(locations[i-1].lat, locations[i-1].lng, locations[i].lat, locations[i].lng);
+            
+            animateValue("tramo-km", parseInt(document.getElementById("tramo-km").innerText), tramo, 1000);
+            animateValue("total-km", parseInt(document.getElementById("total-km").innerText), total, 1000);
+        }
+
+        function animateValue(id, start, end, duration) {
+            const obj = document.getElementById(id);
+            let startTimestamp = null;
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                obj.innerHTML = Math.floor(progress * (end - start) + start);
+                if (progress < 1) window.requestAnimationFrame(step);
+            };
+            window.requestAnimationFrame(step);
+        }
+
+        // --- CONSTRUCCIÓN DE LA INTERFAZ ---
+        const listContainer = document.getElementById('matches-list');
+        locations.forEach((loc, index) => {
+            const item = document.createElement('div');
+            item.className = `match-card p-4 rounded-xl cursor-pointer border border-slate-800 bg-slate-800/50 hover:bg-slate-800 ${index === 0 ? 'active' : ''}`;
+            item.onclick = () => updateView(index);
+            
+            const icon = loc.id === 0 ? 'fa-flag-checkered text-green-500' : 'fa-futbol text-amber-400';
+            const numBadge = loc.id > 0 ? `<div class="w-6 h-6 rounded-full bg-slate-700 text-xs flex items-center justify-center font-bold mr-3">${loc.id}</div>` : '';
+
+            item.innerHTML = `
+                <div class="flex items-center">
+                    ${numBadge}
+                    <div class="flex-1">
+                        <div class="text-xs text-slate-400 mb-1">${loc.date}</div>
+                        <div class="font-bold text-white text-sm">${loc.id === 0 ? 'Inicio de Ruta' : 'vs ' + loc.opponent}</div>
+                        <div class="text-xs text-slate-500 mt-1"><i class="fas fa-map-marker-alt mr-1"></i> ${loc.stadium}</div>
+                    </div>
+                    <i class="fas ${icon}"></i>
+                </div>
+            `;
+            listContainer.appendChild(item);
+        });
+
+        function updateListStyles(idx) {
+            Array.from(listContainer.children).forEach((el, i) => {
+                if (i === idx) { el.classList.add('active'); el.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+                else el.classList.remove('active');
+            });
+        }
+
+        function updateOverlay(loc) {
+            document.getElementById('overlay-city').innerText = loc.city;
+            document.getElementById('overlay-stadium').innerText = loc.stadium;
+            const badge = document.getElementById('overlay-country');
+            badge.innerText = loc.id === 0 ? 'COL' : (loc.country === 'USA' ? 'USA' : 'MEX');
+            if(loc.country === 'México') badge.className = "bg-green-600 text-[10px] font-bold px-2 py-0.5 rounded text-white";
+            else if(loc.country === 'USA') badge.className = "bg-blue-600 text-[10px] font-bold px-2 py-0.5 rounded text-white";
+            else badge.className = "bg-amber-500 text-[10px] font-bold px-2 py-0.5 rounded text-black";
+        }
+
+        // --- RESPONSIVE ---
+        function resize() {
+            const c = document.getElementById("map-container");
+            width = c.clientWidth; height = c.clientHeight;
+            svg.attr("width", width).attr("height", height);
+            updateView(currentLocIndex, false);
+        }
+
+        window.addEventListener("resize", resize);
+        initMap();
+    </script>
+</body>
+</html>
